@@ -1,0 +1,16 @@
+# Instruction & internal docs
+instruction/
+
+# Backend Python
+backend/.env
+backend/venv/
+backend/__pycache__/
+*.pyc
+
+# Frontend Node / Vite
+dessert-buyer-app/node_modules/
+dessert-buyer-app/dist/
+dessert-buyer-app/*.local
+
+# OS / IDE
+.DS_Store
