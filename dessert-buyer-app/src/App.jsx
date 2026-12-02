@@ -428,7 +428,7 @@ function App() {
           <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
             <div className="flex justify-between h-16 items-center">
               <div className="flex items-center">
-                <span className="font-bold text-xl tracking-wider">Sweet Delights</span>
+                <span className="font-bold text-xl tracking-wider">Sugarion</span>
               </div>
               <div className="flex items-center space-x-4">
                 <span className="text-sm text-brown-200">

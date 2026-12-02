@@ -63,7 +63,7 @@ export default function Login({ onLogin }) {
           {isRegister ? 'Create your account' : 'Sign in to your account'}
         </h2>
         <p className="mt-2 text-center text-sm text-brown-600">
-          Welcome to Sweet Delights Dessert Shop
+          Welcome to Sugarion Dessert Shop
         </p>
       </div>
 

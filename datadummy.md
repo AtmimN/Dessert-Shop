@@ -94,7 +94,11 @@ INSERT INTO desserts (dessert_id, name, price, stock, image) VALUES
 (3, 'Tiramisu Dessert Box', 55000.00, 8, '/images/tiramisu.jpg'),
 (4, 'Vanilla Macarons (6 pcs)', 40000.00, 12, '/images/macarons.jpg'),
 (5, 'Matcha Mille Crepe', 42000.00, 4, '/images/matcha_crepe.jpg'),   -- Stok menipis (< 5) untuk alert MIS
-(6, 'Red Velvet Cupcake', 28000.00, 3, '/images/red_velvet.jpg');   -- Stok menipis (< 5) untuk alert MIS
+(6, 'Red Velvet Cupcake', 28000.00, 3, '/images/red_velvet.jpg'),   -- Stok menipis (< 5) untuk alert MIS
+(7, 'Banana Pudding', 38000.00, 15, '/images/banana_pudding.jpg'),
+(8, 'Oreo Dessert Box', 48000.00, 12, '/images/oreo_dessert_box.jpg'),
+(9, 'Pandan Cookies (20 pcs)', 45000.00, 10, '/images/pandan_cookies_20pcs.jpg'),
+(10, 'Ube Tart', 42000.00, 14, '/images/ube_tart.jpg');
 
 
 -- ==========================================================
@@ -290,7 +294,12 @@ INSERT INTO ingredients (ingredient_id, name, unit, current_stock, minimum_stock
 (10,'Mentega',             'gram', 700,  300,  50),
 (11,'Matcha Powder',       'gram', 200,  100, 300),
 (12,'Susu Full Cream',     'ml',   1000, 300,  20),
-(13,'Ladyfinger Biscuit',  'pcs',  60,   30,  500);
+(13,'Ladyfinger Biscuit',  'pcs',  60,   30,  500),
+(14,'Pisang Cavendish',    'gram', 1000, 300,  30),
+(15,'Biskuit Oreo',        'gram', 800,  250,  60),
+(16,'Pasta Pandan',        'ml',   300,  100,  80),
+(17,'Ube / Ubi Ungu',      'gram', 900,  300,  40),
+(18,'Whipping Cream',      'ml',   1200, 400,  75);
 
 -- ==========================================================
 -- 13. INSERT DATA RESEP / BOM (1 Porsi tiap Dessert)
@@ -341,6 +350,38 @@ INSERT INTO dessert_recipes (dessert_id, ingredient_id, quantity_required) VALUE
 (6, 8,  30),   -- 30 gram Gula
 (6, 9,  1),    -- 1 pcs Telur
 (6, 10, 20);   -- 20 gram Mentega
+
+-- Banana Pudding (dessert_id = 7)
+INSERT INTO dessert_recipes (dessert_id, ingredient_id, quantity_required) VALUES
+(7, 14, 100),  -- 100 gram Pisang Cavendish
+(7, 18, 80),   -- 80 ml Whipping Cream
+(7, 12, 100),  -- 100 ml Susu Full Cream
+(7, 8,  20),   -- 20 gram Gula Pasir
+(7, 13, 2);    -- 2 pcs Ladyfinger Biscuit
+
+-- Oreo Dessert Box (dessert_id = 8)
+INSERT INTO dessert_recipes (dessert_id, ingredient_id, quantity_required) VALUES
+(8, 15, 80),   -- 80 gram Biskuit Oreo
+(8, 18, 90),   -- 90 ml Whipping Cream
+(8, 1,  30),   -- 30 gram Dark Chocolate 70%
+(8, 2,  40),   -- 40 gram Cream Cheese
+(8, 12, 50);   -- 50 ml Susu Full Cream
+
+-- Pandan Cookies (20 pcs) (dessert_id = 9)
+INSERT INTO dessert_recipes (dessert_id, ingredient_id, quantity_required) VALUES
+(9, 16, 15),   -- 15 ml Pasta Pandan
+(9, 7,  150),  -- 150 gram Tepung Terigu
+(9, 10, 80),   -- 80 gram Mentega
+(9, 8,  60),   -- 60 gram Gula Pasir
+(9, 9,  1);    -- 1 pcs Telur
+
+-- Ube Tart (dessert_id = 10)
+INSERT INTO dessert_recipes (dessert_id, ingredient_id, quantity_required) VALUES
+(10, 17, 120), -- 120 gram Ube / Ubi Ungu
+(10, 7,  50),  -- 50 gram Tepung Terigu
+(10, 10, 40),  -- 40 gram Mentega
+(10, 18, 50),  -- 50 ml Whipping Cream
+(10, 8,  25);  -- 25 gram Gula Pasir
 ```
 
 

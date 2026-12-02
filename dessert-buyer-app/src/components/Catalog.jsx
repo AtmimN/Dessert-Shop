@@ -4,6 +4,18 @@ import MenuConsultantModal from './MenuConsultantModal';
 export default function Catalog({ desserts, faqs = [], onAddToCart, cart, onNavigateToCart, user }) {
   const [expandedFaq, setExpandedFaq] = useState(null);
   const [isSommelierOpen, setIsSommelierOpen] = useState(false);
+  const [searchQuery, setSearchQuery] = useState('');
+  const [priceSort, setPriceSort] = useState('default'); // 'default' | 'asc' | 'desc'
+
+  const filteredDesserts = [...desserts]
+    .filter((d) =>
+      d.name.toLowerCase().includes(searchQuery.trim().toLowerCase())
+    )
+    .sort((a, b) => {
+      if (priceSort === 'asc') return Number(a.price) - Number(b.price);
+      if (priceSort === 'desc') return Number(b.price) - Number(a.price);
+      return 0;
+    });
 
   const getCartItemCount = (dessertId) => {
     const item = cart.find(c => c.dessert_id === dessertId);
@@ -59,8 +71,71 @@ export default function Catalog({ desserts, faqs = [], onAddToCart, cart, onNavi
       </header>
 
       <main className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-8">
+        {/* Search Bar & Price Filter */}
+        <div className="mb-6 flex flex-col sm:flex-row gap-3 items-stretch sm:items-center justify-between bg-white p-4 rounded-xl shadow-sm border border-brown-200">
+          <div className="relative flex-1">
+            <svg
+              xmlns="http://www.w3.org/2000/svg"
+              className="h-5 w-5 text-brown-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none"
+              fill="none"
+              viewBox="0 0 24 24"
+              stroke="currentColor"
+            >
+              <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z" />
+            </svg>
+            <input
+              type="text"
+              value={searchQuery}
+              onChange={(e) => setSearchQuery(e.target.value)}
+              placeholder="Cari nama dessert (misal: Banana Pudding, Tiramisu, Oreo)..."
+              className="w-full pl-10 pr-9 py-2.5 border border-brown-300 rounded-lg text-sm text-brown-900 placeholder-brown-400 focus:outline-none focus:ring-2 focus:ring-amber-500 focus:border-amber-500"
+            />
+            {searchQuery && (
+              <button
+                type="button"
+                onClick={() => setSearchQuery('')}
+                className="absolute right-3 top-1/2 -translate-y-1/2 text-brown-400 hover:text-brown-700 text-sm font-bold"
+                aria-label="Hapus pencarian"
+              >
+                ✕
+              </button>
+            )}
+          </div>
+
+          <div className="flex items-center gap-2 sm:w-64">
+            <label htmlFor="price-filter" className="text-xs font-bold text-brown-700 whitespace-nowrap">
+              Urutkan:
+            </label>
+            <select
+              id="price-filter"
+              value={priceSort}
+              onChange={(e) => setPriceSort(e.target.value)}
+              className="w-full py-2.5 px-3 border border-brown-300 rounded-lg text-sm font-medium text-brown-900 bg-brown-50/40 focus:outline-none focus:ring-2 focus:ring-amber-500 focus:border-amber-500"
+            >
+              <option value="default">Default</option>
+              <option value="asc">Harga Termurah</option>
+              <option value="desc">Harga Termahal</option>
+            </select>
+          </div>
+        </div>
+
+        {filteredDesserts.length === 0 ? (
+          <div className="bg-white rounded-xl p-12 text-center border border-brown-200 shadow-sm">
+            <p className="text-brown-800 font-bold text-lg">Dessert tidak ditemukan</p>
+            <p className="text-brown-500 text-sm mt-1">
+              Tidak ada menu yang cocok dengan pencarian &ldquo;{searchQuery}&rdquo;.
+            </p>
+            <button
+              type="button"
+              onClick={() => { setSearchQuery(''); setPriceSort('default'); }}
+              className="mt-4 px-4 py-2 bg-brown-700 hover:bg-brown-800 text-white text-xs font-bold rounded-lg transition-colors"
+            >
+              Reset Pencarian
+            </button>
+          </div>
+        ) : (
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-6">
-          {desserts.map((dessert) => {
+          {filteredDesserts.map((dessert) => {
             const countInCart = getCartItemCount(dessert.dessert_id);
             const isOutOfStock = dessert.stock === 0;
 
@@ -111,6 +186,7 @@ export default function Catalog({ desserts, faqs = [], onAddToCart, cart, onNavi
             );
           })}
         </div>
+        )}
       </main>
 
       {/* FAQ / Pusat Bantuan Section */}

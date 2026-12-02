@@ -1,4 +1,4 @@
-# 🍰 Sweet Delights — Sistem Informasi Terintegrasi Toko Dessert (MSI)
+# 🍰 Sugarion — Sistem Informasi Terintegrasi Toko Dessert (MSI)
 
 Aplikasi web full-stack untuk manajemen bisnis toko dessert yang mengimplementasikan konsep **Sistem Informasi Manajemen (MSI)** secara menyeluruh, mulai dari level operasional hingga eksekutif (**TPS, OAS, KMS, MIS, DSS, Expert System, dan EIS**).
 
