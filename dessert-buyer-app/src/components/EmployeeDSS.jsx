@@ -305,6 +305,22 @@ export default function EmployeeDSS() {
             </tbody>
           </table>
         </div>
+
+        {/* Keterangan Logika Kriteria */}
+        <div className="mt-4 pt-4 border-t border-brown-100 grid grid-cols-1 md:grid-cols-2 gap-2.5 text-xs text-brown-700">
+          <div className="p-2.5 rounded-lg bg-emerald-50/70 border border-emerald-200">
+            <strong>C1 (Kuantitas Transaksi / Benefit):</strong> Semakin banyak transaksi selesai yang ditangani kasir, semakin tinggi skor kinerjanya.
+          </div>
+          <div className="p-2.5 rounded-lg bg-emerald-50/70 border border-emerald-200">
+            <strong>C2 (Rasio Tepat Waktu / Benefit):</strong> Semakin tinggi persentase kehadiran tepat waktu (<em>on-time</em>) di OAS, semakin tinggi skor kinerjanya.
+          </div>
+          <div className="p-2.5 rounded-lg bg-emerald-50/70 border border-emerald-200">
+            <strong>C3 (Sikap &amp; Pelayanan / Benefit):</strong> Semakin baik nilai penilaian sikap dan pelayanan dari manajer, semakin tinggi skor kinerjanya.
+          </div>
+          <div className="p-2.5 rounded-lg bg-rose-50/70 border border-rose-200">
+            <strong>C4 (Frekuensi Izin/Cuti / Cost):</strong> Semakin kecil jumlah izin/cuti yang diajukan kasir, semakin tinggi skor kinerjanya.
+          </div>
+        </div>
       </section>
 
       {/* 2. Raw Evaluation Matrix */}

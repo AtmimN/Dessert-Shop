@@ -1,6 +1,11 @@
 import { useState, useEffect } from 'react';
 import EISDashboard from './EISDashboard';
-import { fetchDssRankings, approveDssBonusApi } from '../services/api';
+import {
+  fetchDssRankings,
+  approveDssBonusApi,
+  fetchDssCriteria,
+  updateDssWeightsApi
+} from '../services/api';
 
 export default function OwnerDashboard({
   salesTargets = [],
@@ -8,7 +13,13 @@ export default function OwnerDashboard({
   onLogout,
   user
 }) {
-  const [activePage, setActivePage] = useState('eis'); // 'eis' | 'bonus-approval' | 'sales-target'
+  const [activePage, setActivePage] = useState('eis'); // 'eis' | 'bonus-approval' | 'sales-target' | 'dss-weights'
+
+  // --- DSS Criteria Weights State ---
+  const [criteriaList, setCriteriaList] = useState([]);
+  const [loadingCriteria, setLoadingCriteria] = useState(false);
+  const [savingWeights, setSavingWeights] = useState(false);
+  const [weightsMessage, setWeightsMessage] = useState(null);
 
   // --- Bonus Approval State ---
   const [dssPeriod, setDssPeriod] = useState('2026-10');
@@ -43,8 +54,76 @@ export default function OwnerDashboard({
   useEffect(() => {
     if (activePage === 'bonus-approval') {
       loadRankings(dssPeriod);
+    } else if (activePage === 'dss-weights') {
+      loadCriteria();
     }
   }, [activePage, dssPeriod]);
+
+  const loadCriteria = async () => {
+    setLoadingCriteria(true);
+    try {
+      const data = await fetchDssCriteria();
+      setCriteriaList((data || []).map(c => ({ ...c, weight: Number(c.weight) })));
+    } catch (err) {
+      console.error('Failed to fetch criteria:', err);
+      setCriteriaList([]);
+    } finally {
+      setLoadingCriteria(false);
+    }
+  };
+
+  const handleWeightChange = (criterionId, value) => {
+    const num = value === '' ? '' : parseFloat(value);
+    setCriteriaList(prev =>
+      prev.map(c => (c.criterion_id === criterionId ? { ...c, weight: num } : c))
+    );
+  };
+
+  const totalWeight = criteriaList.reduce(
+    (sum, c) => sum + (typeof c.weight === 'number' && !isNaN(c.weight) ? c.weight : 0),
+    0
+  );
+  const isTotalWeightValid = Math.abs(totalWeight - 1.0) <= 0.001 && criteriaList.every(c => Number(c.weight) > 0);
+
+  const handleSaveWeights = async (e) => {
+    e.preventDefault();
+    if (!isTotalWeightValid) return;
+    setSavingWeights(true);
+    setWeightsMessage(null);
+    try {
+      const res = await updateDssWeightsApi(
+        criteriaList.map(c => ({
+          criterion_id: c.criterion_id,
+          weight: Number(c.weight)
+        }))
+      );
+      if (res.data) {
+        setCriteriaList(res.data.map(c => ({ ...c, weight: Number(c.weight) })));
+      }
+      setWeightsMessage({
+        type: 'success',
+        text: res.message || 'Bobot kriteria DSS berhasil diperbarui!'
+      });
+    } catch (err) {
+      setWeightsMessage({
+        type: 'error',
+        text: err.message || 'Gagal menyimpan bobot kriteria.'
+      });
+    } finally {
+      setSavingWeights(false);
+    }
+  };
+
+  const handleResetDefaultWeights = () => {
+    const defaults = { C1: 0.40, C2: 0.25, C3: 0.20, C4: 0.15 };
+    setCriteriaList(prev =>
+      prev.map(c => ({
+        ...c,
+        weight: defaults[c.criteria_code] ?? c.weight
+      }))
+    );
+    setWeightsMessage(null);
+  };
 
   useEffect(() => {
     const existing = salesTargets.find(
@@ -114,6 +193,15 @@ export default function OwnerDashboard({
       icon: (
         <svg xmlns="http://www.w3.org/2000/svg" className="h-5 w-5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
           <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M13 7h8m0 0v8m0-8l-8 8-4-4-6 6" />
+        </svg>
+      )
+    },
+    {
+      id: 'dss-weights',
+      label: 'Bobot Kriteria DSS',
+      icon: (
+        <svg xmlns="http://www.w3.org/2000/svg" className="h-5 w-5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+          <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 6V4m0 2a2 2 0 100 4m0-4a2 2 0 110 4m-6 8a2 2 0 100-4m0 4a2 2 0 110-4m0 4v2m0-6V4m6 6v10m6-2a2 2 0 100-4m0 4a2 2 0 110-4m0 4v2m0-6V4" />
         </svg>
       )
     }
@@ -374,6 +462,125 @@ export default function OwnerDashboard({
                 </tbody>
               </table>
             </div>
+          </div>
+        )}
+
+        {/* Page 4: Bobot Kriteria DSS */}
+        {activePage === 'dss-weights' && (
+          <div className="p-8 max-w-5xl mx-auto space-y-6">
+            <div className="bg-gradient-to-r from-brown-900 to-amber-900 text-white rounded-2xl p-6 shadow-lg">
+              <h2 className="text-2xl font-extrabold">Pengaturan Bobot Kriteria DSS Karyawan (SAW)</h2>
+              <p className="text-sm text-brown-200 mt-1">
+                Owner menentukan prioritas bobot penilaian kinerja kasir. Total seluruh bobot harus sama dengan <strong>1.00 (100%)</strong>.
+              </p>
+            </div>
+
+            {weightsMessage && (
+              <div
+                className={`p-4 rounded-xl border text-sm font-semibold flex items-center justify-between ${
+                  weightsMessage.type === 'success'
+                    ? 'bg-green-50 border-green-300 text-green-800'
+                    : 'bg-red-50 border-red-300 text-red-800'
+                }`}
+              >
+                <span>{weightsMessage.type === 'success' ? '✅ ' : '❌ '}{weightsMessage.text}</span>
+                <button onClick={() => setWeightsMessage(null)} className="font-bold">✕</button>
+              </div>
+            )}
+
+            <form onSubmit={handleSaveWeights} className="bg-white rounded-2xl border border-brown-200 shadow-sm overflow-hidden">
+              <div className="px-6 py-4 bg-brown-50 border-b border-brown-200 flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                <h3 className="font-bold text-brown-900 text-sm">Daftar Kriteria & Bobot (Metode SAW)</h3>
+                <button
+                  type="button"
+                  onClick={handleResetDefaultWeights}
+                  className="text-xs font-bold text-brown-600 hover:text-brown-900 underline self-start sm:self-auto"
+                >
+                  Reset ke Default (0.40 / 0.25 / 0.20 / 0.15)
+                </button>
+              </div>
+
+              {loadingCriteria ? (
+                <div className="p-10 text-center text-brown-500 text-sm">Memuat kriteria DSS...</div>
+              ) : (
+                <>
+                  <table className="w-full text-left text-sm">
+                    <thead className="bg-brown-100/60 text-brown-800 text-xs uppercase font-bold">
+                      <tr>
+                        <th className="px-6 py-3">Kode</th>
+                        <th className="px-6 py-3">Nama Kriteria</th>
+                        <th className="px-6 py-3 text-center">Tipe Atribut</th>
+                        <th className="px-6 py-3 text-center">Bobot (0.01 – 0.99)</th>
+                        <th className="px-6 py-3 text-right">Persentase</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-brown-100">
+                      {criteriaList.map((c) => {
+                        const pct = typeof c.weight === 'number' && !isNaN(c.weight) ? Math.round(c.weight * 100) : 0;
+                        return (
+                          <tr key={c.criterion_id} className="hover:bg-brown-50/40">
+                            <td className="px-6 py-4 font-mono font-bold text-brown-900">{c.criteria_code}</td>
+                            <td className="px-6 py-4 font-semibold text-brown-900">{c.name}</td>
+                            <td className="px-6 py-4 text-center">
+                              <span
+                                className={`px-2.5 py-0.5 rounded-full text-xs font-bold border ${
+                                  c.attribute_type === 'benefit'
+                                    ? 'bg-green-50 text-green-700 border-green-200'
+                                    : 'bg-red-50 text-red-700 border-red-200'
+                                }`}
+                              >
+                                {c.attribute_type === 'benefit' ? 'Benefit' : 'Cost'}
+                              </span>
+                            </td>
+                            <td className="px-6 py-4 text-center">
+                              <input
+                                type="number"
+                                step="0.01"
+                                min="0.01"
+                                max="0.99"
+                                required
+                                value={c.weight}
+                                onChange={(e) => handleWeightChange(c.criterion_id, e.target.value)}
+                                className="w-24 text-center border border-brown-300 rounded-lg p-1.5 text-sm font-mono font-bold focus:outline-none focus:ring-2 focus:ring-amber-500"
+                              />
+                            </td>
+                            <td className="px-6 py-4 text-right font-bold text-amber-900">{pct}%</td>
+                          </tr>
+                        );
+                      })}
+                    </tbody>
+                  </table>
+
+                  <div className="p-6 bg-brown-50/70 border-t border-brown-200 flex flex-col sm:flex-row items-center justify-between gap-4">
+                    <div className="flex items-center gap-3">
+                      <span className="text-sm font-bold text-brown-800">Total Bobot:</span>
+                      <span
+                        className={`px-3 py-1 rounded-lg text-sm font-extrabold border ${
+                          isTotalWeightValid
+                            ? 'bg-green-100 text-green-800 border-green-300'
+                            : 'bg-red-100 text-red-800 border-red-300'
+                        }`}
+                      >
+                        {totalWeight.toFixed(2)} ({Math.round(totalWeight * 100)}%)
+                      </span>
+                      {!isTotalWeightValid && (
+                        <span className="text-xs text-red-600 font-semibold">
+                          Total harus tepat 1.00 (100%)
+                        </span>
+                      )}
+                    </div>
+
+                    <button
+                      type="submit"
+                      disabled={!isTotalWeightValid || savingWeights}
+                      className="px-5 py-2.5 bg-brown-800 hover:bg-brown-900 disabled:bg-gray-300 disabled:text-gray-500 text-white text-xs font-bold rounded-xl shadow transition-colors"
+                    >
+                      {savingWeights ? 'Menyimpan & Menghitung Ulang...' : 'Simpan Bobot Kriteria'}
+                    </button>
+                  </div>
+                </>
+              )}
+            </form>
           </div>
         )}
       </main>

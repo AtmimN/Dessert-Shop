@@ -387,10 +387,10 @@ INSERT INTO dessert_recipes (dessert_id, ingredient_id, quantity_required) VALUE
 
 ---
 
-## Insert Data Awal — EIS (Jalankan di MySQL Workbench)
+## Insert Data Awal — EIS (Database Kedua: `dessert_shop_eis`)
 
 ```sql
-USE dessert_shop;
+USE dessert_shop_eis;
 
 -- ==========================================================
 -- 14. INSERT DATA EIS — Target KPI Multi-Dimensi

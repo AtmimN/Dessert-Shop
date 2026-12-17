@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import AddressMapPicker from './AddressMapPicker';
 
 export default function Cart({ cart, onNavigateToCatalog, onCheckout, user }) {
   const [address, setAddress] = useState('');
@@ -66,7 +67,7 @@ export default function Cart({ cart, onNavigateToCatalog, onCheckout, user }) {
         </div>
       </header>
 
-      <main className="max-w-4xl mx-auto px-4 py-8">
+      <main className="max-w-5xl mx-auto px-4 py-8">
         <div className="flex flex-col md:flex-row gap-8">
           {/* Cart Items */}
           <div className="flex-1">
@@ -88,24 +89,12 @@ export default function Cart({ cart, onNavigateToCatalog, onCheckout, user }) {
           </div>
 
           {/* Checkout Form */}
-          <div className="w-full md:w-1/3">
+          <div className="w-full md:w-1/2">
             <h2 className="text-xl font-semibold text-brown-900 mb-4">Delivery & Payment</h2>
             <form onSubmit={handleCheckout} className="bg-white rounded-lg shadow border border-brown-100 p-6 space-y-6">
               
               {isOnline ? (
-                <div>
-                  <label className="block text-sm font-medium text-brown-700 mb-1">
-                    Delivery Address
-                  </label>
-                  <textarea
-                    required
-                    rows={3}
-                    className="w-full border border-brown-300 rounded-md shadow-sm p-2 focus:ring-brown-500 focus:border-brown-500 text-sm"
-                    placeholder="Enter your full address"
-                    value={address}
-                    onChange={(e) => setAddress(e.target.value)}
-                  />
-                </div>
+                <AddressMapPicker address={address} onAddressChange={setAddress} />
               ) : (
                 <div className="bg-brown-50 p-3 rounded text-sm text-brown-700 border border-brown-200">
                   <strong>Walk-in Order:</strong> No delivery address required.

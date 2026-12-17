@@ -205,7 +205,11 @@ CREATE TABLE dss_production_recommendations (
     FOREIGN KEY (dessert_id) REFERENCES desserts(dessert_id)
 );
 
--- PENAMBAHAN TABEL BARU untuk fitur Executive Information System (EIS)
+-- =====================================================================
+-- DATABASE KEDUA: KHUSUS EXECUTIVE INFORMATION SYSTEM (dessert_shop_eis)
+-- =====================================================================
+CREATE DATABASE IF NOT EXISTS dessert_shop_eis;
+USE dessert_shop_eis;
 
 -- 1. Target KPI Multi-Dimensi (4 Perspektif Balanced Scorecard)
 --    Berbeda dari sales_targets yang hanya menyimpan target omset bulanan,

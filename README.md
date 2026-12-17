@@ -26,7 +26,7 @@ Berdasarkan hierarki manajemen (*Anthony's Triangle of Management*), aplikasi in
    - **MIS (Management Information System):** Analitik produk terlaris, leaderboard kinerja kasir, peringatan stok menipis, serta pemantauan realisasi terhadap target penjualan.
    - **DSS Karyawan (SAW):** Evaluasi kinerja kasir dengan metode *Simple Additive Weighting* (SAW), dilengkapi **Auto-Sync** data transaksi (TPS) dan absensi/cuti (OAS), lalu mengusulkan kandidat bonus ke Owner.
    - **DSS Produksi & Restok (SAW + BOM):** Manajemen stok bahan baku (*ingredients*), resep (*Bill of Materials*), rekomendasi prioritas produksi, dan peringatan restok bahan.
-   - **Expert System (Backward Chaining):** Fitur *"Diagnosis Dapur ES"* untuk melacak akar penyebab kegagalan produksi pastry berdasarkan gejala yang muncul.
+   - **Expert System (Forward Chaining):** Fitur *"Kelola Rules ES"* untuk mengelola aturan (*rules* IF-THEN), opsi pertanyaan, serta memantau log konsultasi *"Tanya Sommelier"* pembeli.
 
 4. **Owner (Pemilik Toko — Level Eksekutif Puncak)**
    - **EIS (Executive Information System):**
@@ -45,7 +45,7 @@ Berdasarkan hierarki manajemen (*Anthony's Triangle of Management*), aplikasi in
 
 - **Frontend:** React, Vite, Tailwind CSS (`dessert-buyer-app/`)
 - **Backend:** Python, FastAPI, Uvicorn, `mysql-connector-python`, `python-dotenv` (`backend/`)
-- **Database:** MySQL (`dessert_shop`)
+- **Database:** MySQL (2 Database: `dessert_shop` untuk operasional & `dessert_shop_eis` khusus EIS)
 
 ---
 
@@ -72,7 +72,7 @@ Berdasarkan hierarki manajemen (*Anthony's Triangle of Management*), aplikasi in
 
 ### 1. Setup Database MySQL
 Pastikan MySQL Server sudah berjalan (misalnya melalui MySQL Workbench atau layanan Windows MySQL pada port `3306`), lalu jalankan query SQL secara berurutan:
-1. Buat skema database, tabel, dan view dari [`database_information.md`](database_information.md).
+1. Buat kedua skema database (`dessert_shop` dan `dessert_shop_eis`), tabel, serta view dari [`database_information.md`](database_information.md).
 2. Isi data dummy awal dari [`datadummy.md`](datadummy.md).
 
 ### 2. Setup & Jalankan Backend (FastAPI)
@@ -92,6 +92,7 @@ DB_PORT=3306
 DB_USER=root
 DB_PASSWORD=your_mysql_password
 DB_NAME=dessert_shop
+EIS_DB_NAME=dessert_shop_eis
 ```
 
 Jalankan server backend (port `8000`):

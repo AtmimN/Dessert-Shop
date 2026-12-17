@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import EmployeeDSS from './EmployeeDSS';
 import ProductionDSS from './ProductionDSS';
-import PastryDiagnosisES from './PastryDiagnosisES';
+import MenuRulesES from './MenuRulesES';
 
 export default function ManagerDashboard({
   leaveRequests,
@@ -94,6 +94,43 @@ export default function ManagerDashboard({
   const sortedCashiers = [...cashierPerformance].sort((a, b) => (b.total_revenue_generated || 0) - (a.total_revenue_generated || 0));
   const totalCashierRevenue = cashierPerformance.reduce((acc, c) => acc + (c.total_revenue_generated || 0), 0);
   const totalCashierTransactions = cashierPerformance.reduce((acc, c) => acc + (c.total_transactions_handled || 0), 0);
+
+  // OAS Summary Metrics per Cashier (Attendance & Leave Requests)
+  const cashierNameMap = cashierPerformance.reduce((acc, c) => {
+    acc[c.cashier_id] = c.cashier_name;
+    return acc;
+  }, {});
+  const oasUserIds = Array.from(new Set([
+    ...cashierPerformance.map(c => c.cashier_id),
+    ...attendances.map(a => a.user_id),
+    ...leaveRequests.map(l => l.user_id)
+  ])).filter(Boolean).sort((a, b) => a - b);
+
+  const oasSummaryPerStaff = oasUserIds.map(uid => {
+    const userAtt = attendances.filter(a => Number(a.user_id) === Number(uid));
+    const onTimeCount = userAtt.filter(a => a.status === 'on_time').length;
+    const lateCount = userAtt.filter(a => a.status === 'late').length;
+    const totalAtt = userAtt.length;
+    const onTimePct = totalAtt > 0 ? Math.round((onTimeCount / totalAtt) * 100) : 0;
+
+    const userLeaves = leaveRequests.filter(l => Number(l.user_id) === Number(uid));
+    const approvedLeaves = userLeaves.filter(l => l.status === 'approved').length;
+    const pendingLeavesCount = userLeaves.filter(l => l.status === 'pending').length;
+    const rejectedLeaves = userLeaves.filter(l => l.status === 'rejected').length;
+
+    return {
+      user_id: uid,
+      name: cashierNameMap[uid] || `Staf #${uid}`,
+      totalAtt,
+      onTimeCount,
+      lateCount,
+      onTimePct,
+      totalLeaves: userLeaves.length,
+      approvedLeaves,
+      pendingLeavesCount,
+      rejectedLeaves
+    };
+  });
 
   const handleTargetSubmit = (e) => {
     e.preventDefault();
@@ -279,9 +316,9 @@ export default function ManagerDashboard({
       ), badge: null
     },
     {
-      id: 'pastry-diagnosis-es', label: 'Diagnosis Dapur ES', icon: (
+      id: 'menu-rules-es', label: 'Kelola Rules ES', icon: (
         <svg xmlns="http://www.w3.org/2000/svg" className="h-5 w-5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-          <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M9.75 17L9 20l-1 1h8l-1-1-.75-3M3 13h18M5 17h14a2 2 0 002-2V5a2 2 0 00-2-2H5a2 2 0 00-2 2v10a2 2 0 002 2z" />
+          <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M9.663 17h4.673M12 3v1m6.364 1.636l-.707.707M21 12h-1M4 12H3m3.343-5.657l-.707-.707m2.828 9.9a5 5 0 117.072 0l-.548.547A3.374 3.374 0 0014 18.469V19a2 2 0 11-4 0v-.531c0-.895-.356-1.754-.988-2.386l-.548-.547z" />
         </svg>
       ), badge: null
     },
@@ -1201,6 +1238,109 @@ export default function ManagerDashboard({
                 </div>
               </section>
 
+              {/* Widget 5: Rekap OAS Staf & Kasir (Kehadiran & Cuti) */}
+              <section className="lg:col-span-2 bg-white rounded-xl shadow-sm border border-brown-200 overflow-hidden">
+                <div className="bg-brown-100 px-6 py-4 border-b border-brown-200 flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                  <div>
+                    <h3 className="text-lg font-bold text-brown-900 flex items-center gap-2">
+                      <svg xmlns="http://www.w3.org/2000/svg" className="h-5 w-5 text-brown-700" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                        <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M8 7V3m8 4V3m-9 8h10M5 21h14a2 2 0 002-2V7a2 2 0 00-2-2H5a2 2 0 00-2 2v12a2 2 0 002 2z" />
+                      </svg>
+                      Rekap OAS Staf & Kasir (Presensi & Cuti)
+                    </h3>
+                    <p className="text-xs text-brown-600 mt-0.5">
+                      Integrasi modul OAS (Attendances & Leave Requests) — ringkasan kedisiplinan dan frekuensi cuti per kasir
+                    </p>
+                  </div>
+                  <div className="flex items-center gap-2 text-xs">
+                    <span className="bg-brown-200 text-brown-800 px-2.5 py-1 rounded font-medium">
+                      {attendances.length} Log Presensi
+                    </span>
+                    <span className="bg-amber-100 text-amber-800 border border-amber-200 px-2.5 py-1 rounded font-medium">
+                      {leaveRequests.length} Pengajuan Cuti
+                    </span>
+                  </div>
+                </div>
+
+                <div className="p-6">
+                  {oasSummaryPerStaff.length === 0 ? (
+                    <div className="text-center py-8 text-brown-500 text-sm">
+                      Belum ada data presensi atau cuti staf dari modul OAS.
+                    </div>
+                  ) : (
+                    <div className="overflow-x-auto border border-brown-200 rounded-lg">
+                      <table className="min-w-full divide-y divide-brown-200 text-sm">
+                        <thead className="bg-brown-50">
+                          <tr>
+                            <th className="px-4 py-3 text-left text-xs font-bold text-brown-700 uppercase">Nama Kasir / Staf</th>
+                            <th className="px-4 py-3 text-center text-xs font-bold text-brown-700 uppercase">Total Hadir</th>
+                            <th className="px-4 py-3 text-center text-xs font-bold text-brown-700 uppercase">Tepat Waktu</th>
+                            <th className="px-4 py-3 text-center text-xs font-bold text-brown-700 uppercase">Terlambat</th>
+                            <th className="px-4 py-3 text-center text-xs font-bold text-brown-700 uppercase">Cuti Disetujui</th>
+                            <th className="px-4 py-3 text-center text-xs font-bold text-brown-700 uppercase">Cuti Pending</th>
+                            <th className="px-4 py-3 text-center text-xs font-bold text-brown-700 uppercase">Cuti Ditolak</th>
+                            <th className="px-4 py-3 text-center text-xs font-bold text-brown-700 uppercase">Total Cuti/Izin</th>
+                          </tr>
+                        </thead>
+                        <tbody className="divide-y divide-brown-100 bg-white">
+                          {oasSummaryPerStaff.map(staff => (
+                            <tr key={staff.user_id} className="hover:bg-brown-50/50 transition-colors">
+                              <td className="px-4 py-3 whitespace-nowrap">
+                                <p className="font-semibold text-brown-900">{staff.name}</p>
+                                <p className="text-[11px] text-brown-500">ID Staf: {staff.user_id}</p>
+                              </td>
+                              <td className="px-4 py-3 whitespace-nowrap text-center font-bold text-brown-900">
+                                {staff.totalAtt} hari
+                              </td>
+                              <td className="px-4 py-3 whitespace-nowrap text-center">
+                                <span className="px-2 py-0.5 rounded-full text-xs font-bold bg-emerald-50 text-emerald-700 border border-emerald-200">
+                                  {staff.onTimeCount}x ({staff.onTimePct}%)
+                                </span>
+                              </td>
+                              <td className="px-4 py-3 whitespace-nowrap text-center">
+                                <span className={`px-2 py-0.5 rounded-full text-xs font-bold ${staff.lateCount > 0 ? 'bg-red-50 text-red-700 border border-red-200' : 'bg-gray-50 text-gray-500'}`}>
+                                  {staff.lateCount}x
+                                </span>
+                              </td>
+                              <td className="px-4 py-3 whitespace-nowrap text-center">
+                                <span className="px-2.5 py-0.5 rounded-full text-xs font-bold bg-blue-50 text-blue-700 border border-blue-200">
+                                  {staff.approvedLeaves} kali
+                                </span>
+                              </td>
+                              <td className="px-4 py-3 whitespace-nowrap text-center">
+                                <span className={`px-2.5 py-0.5 rounded-full text-xs font-bold ${staff.pendingLeavesCount > 0 ? 'bg-amber-100 text-amber-800 border border-amber-300' : 'bg-gray-50 text-gray-500'}`}>
+                                  {staff.pendingLeavesCount}
+                                </span>
+                              </td>
+                              <td className="px-4 py-3 whitespace-nowrap text-center">
+                                <span className={`px-2.5 py-0.5 rounded-full text-xs font-bold ${staff.rejectedLeaves > 0 ? 'bg-rose-50 text-rose-700 border border-rose-200' : 'bg-gray-50 text-gray-500'}`}>
+                                  {staff.rejectedLeaves} kali
+                                </span>
+                              </td>
+                              <td className="px-4 py-3 whitespace-nowrap text-center font-extrabold text-brown-900">
+                                {staff.totalLeaves} kali
+                              </td>
+                            </tr>
+                          ))}
+                        </tbody>
+                      </table>
+                    </div>
+                  )}
+                </div>
+
+                <div className="p-4 bg-brown-50 border-t border-brown-200 flex flex-wrap justify-between items-center gap-2 text-xs text-brown-600">
+                  <span>
+                    Total Cuti Disetujui: <strong className="text-brown-900">{leaveRequests.filter(l => l.status === 'approved').length} kali</strong>
+                  </span>
+                  <span>
+                    Menunggu Persetujuan: <strong className="text-amber-800">{pendingLeaves.length} pengajuan</strong>
+                  </span>
+                  <span>
+                    Total Cuti Ditolak: <strong className="text-rose-700">{leaveRequests.filter(l => l.status === 'rejected').length} kali</strong>
+                  </span>
+                </div>
+              </section>
+
             </div>
           </div>
         )}
@@ -1215,9 +1355,9 @@ export default function ManagerDashboard({
           <ProductionDSS desserts={desserts} />
         )}
 
-        {/* Page: Pastry Diagnosis ES (Backward Chaining) */}
-        {activePage === 'pastry-diagnosis-es' && (
-          <PastryDiagnosisES user={user} />
+        {/* Page: Kelola Rules ES (Forward Chaining) */}
+        {activePage === 'menu-rules-es' && (
+          <MenuRulesES desserts={desserts} />
         )}
       </main>
 

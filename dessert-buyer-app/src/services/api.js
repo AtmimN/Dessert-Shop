@@ -4,16 +4,28 @@ const API_BASE_URL = 'http://127.0.0.1:8000';
  * 1. AUTHENTICATION API
  */
 export async function loginUser(username, credential, isWorker) {
-  const response = await fetch(`${API_BASE_URL}/api/login`, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ username, credential, is_worker: isWorker })
-  });
-  const data = await response.json();
-  if (!response.ok) {
-    throw new Error(data.detail || 'Login failed');
+  const controller = new AbortController();
+  const timeoutId = setTimeout(() => controller.abort(), 10000);
+  try {
+    const response = await fetch(`${API_BASE_URL}/api/login`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ username, credential, is_worker: isWorker }),
+      signal: controller.signal
+    });
+    const data = await response.json();
+    if (!response.ok) {
+      throw new Error(data.detail || 'Login failed');
+    }
+    return data.user;
+  } catch (err) {
+    if (err.name === 'AbortError') {
+      throw new Error('Koneksi ke server timeout (10 detik). Pastikan backend FastAPI & MySQL sedang berjalan.');
+    }
+    throw err;
+  } finally {
+    clearTimeout(timeoutId);
   }
-  return data.user;
 }
 
 export async function registerBuyerApi({ username, password, phone_number }) {
@@ -310,6 +322,17 @@ export async function fetchDssCriteria() {
   return result.data;
 }
 
+export async function updateDssWeightsApi(items) {
+  const response = await fetch(`${API_BASE_URL}/api/dss/criteria/weights`, {
+    method: 'PUT',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ items })
+  });
+  const data = await response.json();
+  if (!response.ok) throw new Error(data.detail || 'Gagal memperbarui bobot kriteria DSS');
+  return data;
+}
+
 export async function fetchDssRankings(period = '2026-10') {
   const response = await fetch(`${API_BASE_URL}/api/dss/rankings/${period}`);
   if (!response.ok) throw new Error('Failed to fetch dss rankings');
@@ -479,33 +502,53 @@ export async function consultMenuApi(answers, userId = null) {
   return result;
 }
 
-// Backward Chaining: Diagnosis Dapur
-export async function fetchPastryFailures() {
-  const res = await fetch(`${API_BASE_URL}/api/expert-system/failures`);
-  if (!res.ok) throw new Error('Gagal mengambil target kegagalan pastry');
+// Kelola Rules Forward Chaining (Manager)
+export async function fetchMenuRules() {
+  const res = await fetch(`${API_BASE_URL}/api/expert-system/menu/rules`);
+  if (!res.ok) throw new Error('Gagal mengambil daftar rules sommelier');
   const result = await res.json();
   return result.data;
 }
 
-export async function fetchFailureSymptoms(failureId) {
-  const res = await fetch(`${API_BASE_URL}/api/expert-system/failures/${failureId}/symptoms`);
-  if (!res.ok) throw new Error('Gagal mengambil gejala kegagalan');
+export async function createMenuRuleApi(ruleData) {
+  const res = await fetch(`${API_BASE_URL}/api/expert-system/menu/rules`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(ruleData)
+  });
   const result = await res.json();
+  if (!res.ok) throw new Error(result.detail || 'Gagal menambahkan rule');
   return result;
 }
 
-export async function diagnoseProductionFailureApi(failureId, positiveSymptoms, userId = null) {
-  const res = await fetch(`${API_BASE_URL}/api/expert-system/diagnose`, {
-    method: 'POST',
+export async function updateMenuRuleApi(ruleId, ruleData) {
+  const res = await fetch(`${API_BASE_URL}/api/expert-system/menu/rules/${ruleId}`, {
+    method: 'PUT',
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({
-      failure_id: failureId,
-      positive_symptoms: positiveSymptoms,
-      user_id: userId
-    })
+    body: JSON.stringify(ruleData)
   });
   const result = await res.json();
-  if (!res.ok) throw new Error(result.detail || 'Gagal melakukan diagnosis');
+  if (!res.ok) throw new Error(result.detail || 'Gagal memperbarui rule');
+  return result;
+}
+
+export async function deleteMenuRuleApi(ruleId) {
+  const res = await fetch(`${API_BASE_URL}/api/expert-system/menu/rules/${ruleId}`, {
+    method: 'DELETE'
+  });
+  const result = await res.json();
+  if (!res.ok) throw new Error(result.detail || 'Gagal menghapus rule');
+  return result;
+}
+
+export async function createMenuOptionApi(optionData) {
+  const res = await fetch(`${API_BASE_URL}/api/expert-system/menu/options`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(optionData)
+  });
+  const result = await res.json();
+  if (!res.ok) throw new Error(result.detail || 'Gagal menambahkan opsi pertanyaan');
   return result;
 }
 

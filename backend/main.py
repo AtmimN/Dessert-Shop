@@ -5,7 +5,7 @@ from typing import List, Optional, Dict, Any
 from decimal import Decimal
 from datetime import datetime, date
 import json
-from database import get_db_connection
+from database import get_db_connection, get_eis_db_connection
 import uvicorn
 
 app = FastAPI(
@@ -147,6 +147,13 @@ class DSSBonusApprove(BaseModel):
     employee_id: int
     period: str = "2026-10"
 
+class DSSCriteriaWeightItem(BaseModel):
+    criterion_id: int
+    weight: float
+
+class DSSCriteriaWeightsUpdate(BaseModel):
+    items: List[DSSCriteriaWeightItem]
+
 # DSS Production Models
 class IngredientCreate(BaseModel):
     name: str
@@ -179,10 +186,25 @@ class MenuConsultationRequest(BaseModel):
     user_id: Optional[int] = None
     answers: Dict[str, str]  # cth: {"nut_free": "true", "flavor": "chocolate", "serving": "warm_molten"}
 
-class ProductionDiagnosisRequest(BaseModel):
-    user_id: Optional[int] = None
-    failure_id: int
-    positive_symptoms: List[str]  # cth: ["M1_NO_SKIN", "M1_HIGH_TEMP"]
+class MenuRuleCreate(BaseModel):
+    rule_name: str
+    dessert_id: int
+    required_facts: Dict[str, str]
+    reasoning: str
+    confidence_score: float = 0.95
+
+class MenuRuleUpdate(BaseModel):
+    rule_name: str
+    dessert_id: int
+    required_facts: Dict[str, str]
+    reasoning: str
+    confidence_score: float = 0.95
+
+class MenuOptionCreate(BaseModel):
+    question_id: int
+    option_label: str
+    fact_key: str
+    fact_value: str
 
 # EIS Models
 class KPITargetCreate(BaseModel):
@@ -1068,6 +1090,76 @@ def get_dss_criteria():
         criteria = cursor.fetchall()
         return {"success": True, "total": len(criteria), "data": convert_decimals(criteria)}
     except Exception as e:
+        raise HTTPException(status_code=500, detail=f"Database error: {str(e)}")
+    finally:
+        if cursor: cursor.close()
+        if conn and conn.is_connected(): conn.close()
+
+
+@app.put("/api/dss/criteria/weights")
+def update_dss_criteria_weights(req: DSSCriteriaWeightsUpdate):
+    """Memperbarui bobot kriteria SAW oleh Owner (total bobot harus = 1.00) dan menghitung ulang ranking"""
+    if not req.items:
+        raise HTTPException(status_code=400, detail="Daftar kriteria tidak boleh kosong.")
+
+    total_weight = sum(float(item.weight) for item in req.items)
+    if any(float(item.weight) <= 0 for item in req.items):
+        raise HTTPException(status_code=400, detail="Setiap bobot kriteria harus lebih besar dari 0.")
+    if abs(total_weight - 1.0) > 0.001:
+        raise HTTPException(
+            status_code=400,
+            detail=f"Total bobot kriteria harus sama dengan 1.00 (100%). Total saat ini: {total_weight:.2f}"
+        )
+
+    conn = None
+    cursor = None
+    try:
+        conn = get_db_connection()
+        cursor = conn.cursor(dictionary=True)
+
+        for item in req.items:
+            cursor.execute(
+                "UPDATE dss_employee_criteria SET weight = %s WHERE criterion_id = %s",
+                (round(float(item.weight), 2), item.criterion_id)
+            )
+
+        # Hitung ulang ranking untuk setiap periode yang sudah memiliki data evaluasi
+        cursor.execute("SELECT DISTINCT evaluation_period FROM dss_employee_evaluations")
+        periods = [r["evaluation_period"] for r in cursor.fetchall()]
+
+        for p in periods:
+            cursor.execute("""
+                SELECT e.employee_id, c.criteria_code, e.raw_score, e.is_auto_generated
+                FROM dss_employee_evaluations e
+                JOIN dss_employee_criteria c ON e.criterion_id = c.criterion_id
+                WHERE e.evaluation_period = %s
+            """, (p,))
+            eval_rows = cursor.fetchall()
+            raw_scores_dict = {}
+            for er in eval_rows:
+                eid = er["employee_id"]
+                if eid not in raw_scores_dict:
+                    raw_scores_dict[eid] = {}
+                raw_scores_dict[eid][er["criteria_code"]] = {
+                    "score": float(er["raw_score"]),
+                    "auto": bool(er["is_auto_generated"])
+                }
+            if raw_scores_dict:
+                calculate_saw_and_persist(conn, cursor, p, raw_scores_dict)
+
+        conn.commit()
+        cursor.execute("SELECT criterion_id, criteria_code, name, weight, attribute_type FROM dss_employee_criteria ORDER BY criterion_id ASC")
+        updated = cursor.fetchall()
+
+        return {
+            "success": True,
+            "message": "Bobot kriteria DSS berhasil diperbarui dan peringkat SAW telah dihitung ulang.",
+            "data": convert_decimals(updated)
+        }
+    except HTTPException:
+        raise
+    except Exception as e:
+        if conn: conn.rollback()
         raise HTTPException(status_code=500, detail=f"Database error: {str(e)}")
     finally:
         if cursor: cursor.close()
@@ -1977,25 +2069,31 @@ def consult_menu(req: MenuConsultationRequest):
 
 
 # ==========================================================
-# 14. EXPERT SYSTEM: DIAGNOSIS KEGAGALAN PRODUKSI (Backward Chaining)
+# 14. EXPERT SYSTEM: PENGELOLA RULES MENU PEMBELI (Forward Chaining CRUD)
 # ==========================================================
 
-@app.get("/api/expert-system/failures")
-def get_pastry_failures():
-    """
-    Mengambil daftar target kegagalan pastry (Goal/Hipotesis) untuk backward chaining.
-    """
+@app.get("/api/expert-system/menu/rules")
+def get_menu_rules():
+    """Mengambil seluruh rule Forward Chaining beserta informasi dessert terkait."""
     conn = None
     cursor = None
     try:
         conn = get_db_connection()
         cursor = conn.cursor(dictionary=True)
         cursor.execute("""
-            SELECT failure_id, dessert_category, title, description
-            FROM es_failures
-            ORDER BY failure_id ASC
+            SELECT r.rule_id, r.rule_name, r.dessert_id, r.required_facts, r.reasoning, r.confidence_score,
+                   d.name AS dessert_name, d.price AS dessert_price, d.stock AS dessert_stock, d.image AS dessert_image
+            FROM es_menu_rules r
+            JOIN desserts d ON r.dessert_id = d.dessert_id
+            ORDER BY r.rule_id DESC
         """)
         rows = cursor.fetchall()
+        for r in rows:
+            if isinstance(r["required_facts"], str):
+                try:
+                    r["required_facts"] = json.loads(r["required_facts"])
+                except Exception:
+                    r["required_facts"] = {}
         return {"success": True, "total": len(rows), "data": convert_decimals(rows)}
     except Exception as e:
         raise HTTPException(status_code=500, detail=f"DB error: {str(e)}")
@@ -2004,105 +2102,126 @@ def get_pastry_failures():
         if conn and conn.is_connected(): conn.close()
 
 
-@app.get("/api/expert-system/failures/{failure_id}/symptoms")
-def get_failure_symptoms(failure_id: int):
-    """
-    Mengambil daftar gejala / pertanyaan pelacakan mundur untuk membuktikan hipotesis kegagalan.
-    """
+@app.post("/api/expert-system/menu/rules")
+def create_menu_rule(req: MenuRuleCreate):
+    """Menambahkan rule rekomendasi menu Forward Chaining baru."""
+    rule_name = req.rule_name.strip()
+    reasoning = req.reasoning.strip()
+    if not rule_name or not reasoning:
+        raise HTTPException(status_code=400, detail="Nama rule dan alasan pakar wajib diisi.")
+    if not req.required_facts:
+        raise HTTPException(status_code=400, detail="Minimal satu syarat fakta harus dipilih.")
+    if req.confidence_score <= 0 or req.confidence_score > 1.0:
+        raise HTTPException(status_code=400, detail="Confidence score harus antara 0.01 dan 1.00.")
+
     conn = None
     cursor = None
     try:
         conn = get_db_connection()
         cursor = conn.cursor(dictionary=True)
-
-        cursor.execute("SELECT failure_id, title, dessert_category FROM es_failures WHERE failure_id=%s", (failure_id,))
-        failure = cursor.fetchone()
-        if not failure:
-            raise HTTPException(status_code=404, detail="Target kegagalan tidak ditemukan.")
+        cursor.execute("SELECT dessert_id FROM desserts WHERE dessert_id = %s", (req.dessert_id,))
+        if not cursor.fetchone():
+            raise HTTPException(status_code=404, detail="Dessert tidak ditemukan.")
 
         cursor.execute("""
-            SELECT symptom_id, failure_id, symptom_code, question_text
-            FROM es_symptoms
-            WHERE failure_id = %s
-            ORDER BY symptom_id ASC
-        """, (failure_id,))
-        symptoms = cursor.fetchall()
-
-        return {
-            "success": True,
-            "failure": convert_decimals(failure),
-            "symptoms": convert_decimals(symptoms)
-        }
+            INSERT INTO es_menu_rules (rule_name, dessert_id, required_facts, reasoning, confidence_score)
+            VALUES (%s, %s, %s, %s, %s)
+        """, (rule_name, req.dessert_id, json.dumps(req.required_facts), reasoning, round(req.confidence_score, 2)))
+        conn.commit()
+        return {"success": True, "message": f"Rule '{rule_name}' berhasil ditambahkan.", "rule_id": cursor.lastrowid}
     except HTTPException:
         raise
     except Exception as e:
+        if conn: conn.rollback()
         raise HTTPException(status_code=500, detail=f"DB error: {str(e)}")
     finally:
         if cursor: cursor.close()
         if conn and conn.is_connected(): conn.close()
 
 
-@app.post("/api/expert-system/diagnose")
-def diagnose_production_failure(req: ProductionDiagnosisRequest):
-    """
-    Mesin inferensi Backward Chaining untuk Diagnosis Dapur:
-    Membuktikan akar masalah (root cause) dari hipotesis failure_id berdasarkan gejala yang diverifikasi chef.
-    """
+@app.put("/api/expert-system/menu/rules/{rule_id}")
+def update_menu_rule(rule_id: int, req: MenuRuleUpdate):
+    """Memperbarui rule rekomendasi menu Forward Chaining."""
+    rule_name = req.rule_name.strip()
+    reasoning = req.reasoning.strip()
+    if not rule_name or not reasoning:
+        raise HTTPException(status_code=400, detail="Nama rule dan alasan pakar wajib diisi.")
+    if not req.required_facts:
+        raise HTTPException(status_code=400, detail="Minimal satu syarat fakta harus dipilih.")
+    if req.confidence_score <= 0 or req.confidence_score > 1.0:
+        raise HTTPException(status_code=400, detail="Confidence score harus antara 0.01 dan 1.00.")
+
     conn = None
     cursor = None
     try:
         conn = get_db_connection()
         cursor = conn.cursor(dictionary=True)
+        cursor.execute("""
+            UPDATE es_menu_rules
+            SET rule_name = %s, dessert_id = %s, required_facts = %s, reasoning = %s, confidence_score = %s
+            WHERE rule_id = %s
+        """, (rule_name, req.dessert_id, json.dumps(req.required_facts), reasoning, round(req.confidence_score, 2), rule_id))
+        conn.commit()
+        if cursor.rowcount == 0:
+            raise HTTPException(status_code=404, detail="Rule tidak ditemukan.")
+        return {"success": True, "message": f"Rule '{rule_name}' berhasil diperbarui."}
+    except HTTPException:
+        raise
+    except Exception as e:
+        if conn: conn.rollback()
+        raise HTTPException(status_code=500, detail=f"DB error: {str(e)}")
+    finally:
+        if cursor: cursor.close()
+        if conn and conn.is_connected(): conn.close()
 
-        cursor.execute("SELECT failure_id, title, dessert_category FROM es_failures WHERE failure_id=%s", (req.failure_id,))
-        failure = cursor.fetchone()
-        if not failure:
-            raise HTTPException(status_code=404, detail="Kegagalan tidak ditemukan.")
 
-        # Ambil diagnosis yang cocok dengan gejala yang dialami
-        confirmed_diagnoses = []
-        if req.positive_symptoms:
-            placeholders = ", ".join(["%s"] * len(req.positive_symptoms))
-            query = f"""
-                SELECT d.diagnosis_id, d.failure_id, d.matched_symptom_code,
-                       d.root_cause, d.corrective_action, d.preventive_measure,
-                       s.question_text AS symptom_description
-                FROM es_diagnoses d
-                JOIN es_symptoms s ON d.failure_id = s.failure_id AND d.matched_symptom_code = s.symptom_code
-                WHERE d.failure_id = %s AND d.matched_symptom_code IN ({placeholders})
-                ORDER BY d.diagnosis_id ASC
-            """
-            params = [req.failure_id] + req.positive_symptoms
-            cursor.execute(query, tuple(params))
-            confirmed_diagnoses = cursor.fetchall()
+@app.delete("/api/expert-system/menu/rules/{rule_id}")
+def delete_menu_rule(rule_id: int):
+    """Menghapus rule rekomendasi menu Forward Chaining."""
+    conn = None
+    cursor = None
+    try:
+        conn = get_db_connection()
+        cursor = conn.cursor(dictionary=True)
+        cursor.execute("DELETE FROM es_menu_rules WHERE rule_id = %s", (rule_id,))
+        conn.commit()
+        if cursor.rowcount == 0:
+            raise HTTPException(status_code=404, detail="Rule tidak ditemukan.")
+        return {"success": True, "message": f"Rule #{rule_id} berhasil dihapus."}
+    except HTTPException:
+        raise
+    except Exception as e:
+        if conn: conn.rollback()
+        raise HTTPException(status_code=500, detail=f"DB error: {str(e)}")
+    finally:
+        if cursor: cursor.close()
+        if conn and conn.is_connected(): conn.close()
 
-        # Simpan log riwayat diagnosis
-        try:
-            cursor.execute("""
-                INSERT INTO es_consultation_logs (consultation_type, user_id, input_data, result_data)
-                VALUES ('production_diagnosis', %s, %s, %s)
-            """, (
-                req.user_id,
-                json.dumps({
-                    "failure_id": req.failure_id,
-                    "positive_symptoms": req.positive_symptoms
-                }),
-                json.dumps({
-                    "failure_title": failure["title"],
-                    "diagnoses_count": len(confirmed_diagnoses)
-                })
-            ))
-            conn.commit()
-        except Exception:
-            pass
 
-        return {
-            "success": True,
-            "failure": convert_decimals(failure),
-            "diagnoses": convert_decimals(confirmed_diagnoses),
-            "total_roots_found": len(confirmed_diagnoses),
-            "status": "Akar masalah teridentifikasi" if confirmed_diagnoses else "Gejala tidak terverifikasi atau perlu pemeriksaan lanjutan"
-        }
+@app.post("/api/expert-system/menu/options")
+def create_menu_option(req: MenuOptionCreate):
+    """Menambahkan pilihan jawaban baru pada pertanyaan Sommelier."""
+    label = req.option_label.strip()
+    fact_key = req.fact_key.strip()
+    fact_value = req.fact_value.strip()
+    if not label or not fact_key or not fact_value:
+        raise HTTPException(status_code=400, detail="Label opsi, fact_key, dan fact_value wajib diisi.")
+
+    conn = None
+    cursor = None
+    try:
+        conn = get_db_connection()
+        cursor = conn.cursor(dictionary=True)
+        cursor.execute("SELECT question_id FROM es_menu_questions WHERE question_id = %s", (req.question_id,))
+        if not cursor.fetchone():
+            raise HTTPException(status_code=404, detail="Pertanyaan tidak ditemukan.")
+
+        cursor.execute("""
+            INSERT INTO es_menu_options (question_id, option_label, fact_key, fact_value)
+            VALUES (%s, %s, %s, %s)
+        """, (req.question_id, label, fact_key, fact_value))
+        conn.commit()
+        return {"success": True, "message": "Opsi pertanyaan baru berhasil ditambahkan.", "option_id": cursor.lastrowid}
     except HTTPException:
         raise
     except Exception as e:
@@ -2149,12 +2268,16 @@ def get_expert_system_logs():
 
 @app.get("/api/eis/dashboard")
 def get_eis_dashboard(period: Optional[str] = None):
-    """Cockpit view KPI tingkat eksekutif."""
+    """Cockpit view KPI tingkat eksekutif (menggabungkan DB operasional & DB EIS)."""
     conn = None
     cursor = None
+    eis_conn = None
+    eis_cursor = None
     try:
         conn = get_db_connection()
         cursor = conn.cursor(dictionary=True)
+        eis_conn = get_eis_db_connection()
+        eis_cursor = eis_conn.cursor(dictionary=True)
 
         # 1. Tentukan periode aktif (default: periode terbaru dengan data transaksi atau bulan ini)
         if not period:
@@ -2195,14 +2318,14 @@ def get_eis_dashboard(period: Optional[str] = None):
         """, (period,))
         month_data = cursor.fetchone() or {"month_revenue": 0, "month_transactions": 0}
 
-        # 4. Target Omset Bulan Terpilih (Cek di eis_kpi_targets dulu, fallback sales_targets)
-        cursor.execute("""
+        # 4. Target Omset Bulan Terpilih (Cek di dessert_shop_eis.eis_kpi_targets dulu, fallback sales_targets)
+        eis_cursor.execute("""
             SELECT target_value 
             FROM eis_kpi_targets 
             WHERE period = %s AND perspective = 'financial' AND kpi_name LIKE '%%Omset%%'
             LIMIT 1
         """, (period,))
-        kpi_row = cursor.fetchone()
+        kpi_row = eis_cursor.fetchone()
         
         target_revenue = 0.0
         if kpi_row and kpi_row.get("target_value") is not None:
@@ -2297,8 +2420,8 @@ def get_eis_dashboard(period: Optional[str] = None):
 
         gross_margin_pct = round((total_gross_profit / month_revenue * 100), 1) if month_revenue > 0 else 0.0
 
-        # 8. Alert Aktif
-        cursor.execute("""
+        # 8. Alert Aktif (dari DB EIS)
+        eis_cursor.execute("""
             SELECT 
                 COUNT(*) AS total_unresolved,
                 SUM(CASE WHEN severity = 'critical' THEN 1 ELSE 0 END) AS critical_count,
@@ -2306,7 +2429,7 @@ def get_eis_dashboard(period: Optional[str] = None):
             FROM eis_exception_logs
             WHERE is_resolved = FALSE
         """)
-        alert_stats = cursor.fetchone() or {"total_unresolved": 0, "critical_count": 0, "warning_count": 0}
+        alert_stats = eis_cursor.fetchone() or {"total_unresolved": 0, "critical_count": 0, "warning_count": 0}
 
         # 9. Kehadiran Hari Ini / Terakhir
         cursor.execute("""
@@ -2316,17 +2439,12 @@ def get_eis_dashboard(period: Optional[str] = None):
         """)
         attendance_stat = cursor.fetchone() or {"staff_present": 0}
 
-        # 10. Daftar Semua Periode yang Tersedia
-        cursor.execute("""
-            SELECT DISTINCT period FROM (
-                SELECT DATE_FORMAT(transaction_date, '%Y-%m') as period FROM transactions
-                UNION 
-                SELECT period FROM eis_kpi_targets
-            ) as p_table
-            WHERE period IS NOT NULL
-            ORDER BY period DESC
-        """)
-        available_periods = [r["period"] for r in cursor.fetchall()]
+        # 10. Daftar Semua Periode yang Tersedia (gabungan DB operasional & DB EIS)
+        cursor.execute("SELECT DISTINCT DATE_FORMAT(transaction_date, '%Y-%m') as period FROM transactions WHERE transaction_date IS NOT NULL")
+        tx_periods = {r["period"] for r in cursor.fetchall() if r.get("period")}
+        eis_cursor.execute("SELECT DISTINCT period FROM eis_kpi_targets WHERE period IS NOT NULL")
+        eis_periods = {r["period"] for r in eis_cursor.fetchall() if r.get("period")}
+        available_periods = sorted(tx_periods | eis_periods, reverse=True)
         if period not in available_periods:
             available_periods.insert(0, period)
 
@@ -2366,6 +2484,8 @@ def get_eis_dashboard(period: Optional[str] = None):
     finally:
         if cursor: cursor.close()
         if conn and conn.is_connected(): conn.close()
+        if eis_cursor: eis_cursor.close()
+        if eis_conn and eis_conn.is_connected(): eis_conn.close()
 
 
 @app.get("/api/eis/revenue-trend")
@@ -2452,12 +2572,16 @@ def get_eis_revenue_trend():
 
 @app.get("/api/eis/alerts")
 def get_eis_alerts(include_resolved: bool = True):
-    """Pusat Exception & Alert EIS: mendeteksi anomali real-time dan mengambil log riwayat."""
+    """Pusat Exception & Alert EIS: mendeteksi anomali real-time dari DB operasional dan menyimpan log ke DB EIS."""
     conn = None
     cursor = None
+    eis_conn = None
+    eis_cursor = None
     try:
         conn = get_db_connection()
         cursor = conn.cursor(dictionary=True)
+        eis_conn = get_eis_db_connection()
+        eis_cursor = eis_conn.cursor(dictionary=True)
 
         # 1. AUTO-DETECTION: Cek stok bahan baku kritis (< minimum_stock)
         cursor.execute("""
@@ -2467,15 +2591,15 @@ def get_eis_alerts(include_resolved: bool = True):
         """)
         low_ingredients = cursor.fetchall()
         for ing in low_ingredients:
-            cursor.execute("""
+            eis_cursor.execute("""
                 SELECT id FROM eis_exception_logs 
                 WHERE exception_type = 'low_stock' 
                   AND related_entity = %s 
                   AND is_resolved = FALSE
                 LIMIT 1
             """, (ing["name"],))
-            if not cursor.fetchone():
-                cursor.execute("""
+            if not eis_cursor.fetchone():
+                eis_cursor.execute("""
                     INSERT INTO eis_exception_logs (exception_type, severity, description, related_entity)
                     VALUES ('low_stock', 'critical', %s, %s)
                 """, (f"Stok {ing['name']} ({float(ing['current_stock'])} {ing['unit']}) berada di bawah batas aman minimum ({float(ing['minimum_stock'])} {ing['unit']})", ing["name"]))
@@ -2484,22 +2608,22 @@ def get_eis_alerts(include_resolved: bool = True):
         cursor.execute("SELECT name, stock FROM desserts WHERE stock < 5")
         low_desserts = cursor.fetchall()
         for des in low_desserts:
-            cursor.execute("""
+            eis_cursor.execute("""
                 SELECT id FROM eis_exception_logs 
                 WHERE exception_type = 'low_stock' 
                   AND related_entity = %s 
                   AND is_resolved = FALSE
                 LIMIT 1
             """, (des["name"],))
-            if not cursor.fetchone():
-                cursor.execute("""
+            if not eis_cursor.fetchone():
+                eis_cursor.execute("""
                     INSERT INTO eis_exception_logs (exception_type, severity, description, related_entity)
                     VALUES ('low_stock', 'critical', %s, %s)
                 """, (f"Stok dessert {des['name']} kritis tersisa {des['stock']} porsi", des["name"]))
 
-        conn.commit()
+        eis_conn.commit()
 
-        # 3. Query semua logs
+        # 3. Query semua logs dari DB EIS
         query = """
             SELECT id, exception_type, severity, description, related_entity, detected_at, is_resolved, resolved_at
             FROM eis_exception_logs
@@ -2508,8 +2632,8 @@ def get_eis_alerts(include_resolved: bool = True):
             query += " WHERE is_resolved = FALSE"
         query += " ORDER BY is_resolved ASC, detected_at DESC LIMIT 100"
 
-        cursor.execute(query)
-        rows = cursor.fetchall()
+        eis_cursor.execute(query)
+        rows = eis_cursor.fetchall()
 
         summary = {
             "total": len(rows),
@@ -2525,11 +2649,13 @@ def get_eis_alerts(include_resolved: bool = True):
             "data": convert_decimals(rows)
         }
     except Exception as e:
-        if conn: conn.rollback()
+        if eis_conn: eis_conn.rollback()
         raise HTTPException(status_code=500, detail=f"DB error: {str(e)}")
     finally:
         if cursor: cursor.close()
         if conn and conn.is_connected(): conn.close()
+        if eis_cursor: eis_cursor.close()
+        if eis_conn and eis_conn.is_connected(): eis_conn.close()
 
 
 @app.put("/api/eis/alerts/{alert_id}/resolve")
@@ -2538,7 +2664,7 @@ def resolve_eis_alert(alert_id: int):
     conn = None
     cursor = None
     try:
-        conn = get_db_connection()
+        conn = get_eis_db_connection()
         cursor = conn.cursor(dictionary=True)
         cursor.execute("""
             UPDATE eis_exception_logs 
@@ -2565,7 +2691,7 @@ def create_manual_alert(alert: AlertCreate):
     conn = None
     cursor = None
     try:
-        conn = get_db_connection()
+        conn = get_eis_db_connection()
         cursor = conn.cursor(dictionary=True)
         cursor.execute("""
             INSERT INTO eis_exception_logs (exception_type, severity, description, related_entity)
@@ -2583,42 +2709,46 @@ def create_manual_alert(alert: AlertCreate):
 
 @app.get("/api/eis/scorecard")
 def get_eis_scorecard(period: Optional[str] = None):
-    """Operational Scorecard: 4 Perspektif Balanced Scorecard (Keuangan, Pelanggan, Proses, SDM)."""
+    """Operational Scorecard: 4 Perspektif Balanced Scorecard (Target dari DB EIS vs Aktual dari DB Operasional)."""
     conn = None
     cursor = None
+    eis_conn = None
+    eis_cursor = None
     try:
         conn = get_db_connection()
         cursor = conn.cursor(dictionary=True)
+        eis_conn = get_eis_db_connection()
+        eis_cursor = eis_conn.cursor(dictionary=True)
 
         if not period:
             cursor.execute("SELECT DATE_FORMAT(MAX(transaction_date), '%Y-%m') as max_period FROM transactions")
             p_row = cursor.fetchone()
             period = p_row["max_period"] if (p_row and p_row.get("max_period")) else datetime.now().strftime("%Y-%m")
 
-        cursor.execute("""
+        eis_cursor.execute("""
             SELECT id, period, perspective, kpi_name, target_value, unit
             FROM eis_kpi_targets
             WHERE period = %s
             ORDER BY FIELD(perspective, 'financial', 'customer', 'process', 'hr'), id ASC
         """, (period,))
-        target_rows = cursor.fetchall()
+        target_rows = eis_cursor.fetchall()
 
         if not target_rows:
-            cursor.execute("SELECT DISTINCT period FROM eis_kpi_targets ORDER BY period DESC LIMIT 1")
-            prev_p = cursor.fetchone()
+            eis_cursor.execute("SELECT DISTINCT period FROM eis_kpi_targets ORDER BY period DESC LIMIT 1")
+            prev_p = eis_cursor.fetchone()
             if prev_p:
-                cursor.execute("""
+                eis_cursor.execute("""
                     INSERT INTO eis_kpi_targets (period, perspective, kpi_name, target_value, unit)
                     SELECT %s, perspective, kpi_name, target_value, unit
                     FROM eis_kpi_targets WHERE period = %s
                 """, (period, prev_p["period"]))
-                conn.commit()
-                cursor.execute("""
+                eis_conn.commit()
+                eis_cursor.execute("""
                     SELECT id, period, perspective, kpi_name, target_value, unit
                     FROM eis_kpi_targets WHERE period = %s
                     ORDER BY FIELD(perspective, 'financial', 'customer', 'process', 'hr'), id ASC
                 """, (period,))
-                target_rows = cursor.fetchall()
+                target_rows = eis_cursor.fetchall()
 
         cursor.execute("""
             SELECT COALESCE(SUM(total_amount), 0) AS omset, COUNT(*) AS total_tx
@@ -2747,20 +2877,22 @@ def get_eis_scorecard(period: Optional[str] = None):
             "scorecard": scorecard
         }
     except Exception as e:
-        if conn: conn.rollback()
+        if eis_conn: eis_conn.rollback()
         raise HTTPException(status_code=500, detail=f"DB error: {str(e)}")
     finally:
         if cursor: cursor.close()
         if conn and conn.is_connected(): conn.close()
+        if eis_cursor: eis_cursor.close()
+        if eis_conn and eis_conn.is_connected(): eis_conn.close()
 
 
 @app.post("/api/eis/kpi-targets")
 def save_eis_kpi_target(kpi: KPITargetCreate):
-    """Menambah atau memperbarui target KPI pada tabel eis_kpi_targets."""
+    """Menambah atau memperbarui target KPI pada tabel eis_kpi_targets (DB EIS)."""
     conn = None
     cursor = None
     try:
-        conn = get_db_connection()
+        conn = get_eis_db_connection()
         cursor = conn.cursor(dictionary=True)
         cursor.execute("""
             SELECT id FROM eis_kpi_targets 

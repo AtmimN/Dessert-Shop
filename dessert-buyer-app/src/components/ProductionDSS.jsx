@@ -276,130 +276,313 @@ export default function ProductionDSS({ desserts = [] }) {
       </div>
 
       {/* ════════════════════════════════════════
-          TAB 1 — Prioritas DSS
+          TAB 1 — Prioritas DSS (Layout SAW 4-Langkah seperti Employee DSS)
       ════════════════════════════════════════ */}
       {tab === 'dss' && (
-        <div className="space-y-5">
-          {/* Bobot Kriteria */}
-          <section className="bg-white rounded-xl shadow-sm border border-brown-200 p-5">
-            <div className="flex items-center justify-between mb-3">
-              <div>
-                <h3 className="text-base font-bold text-brown-900">Bobot Kriteria SAW</h3>
-                <p className="text-xs text-brown-500">Empat kriteria yang digunakan untuk menilai prioritas produksi tiap dessert.</p>
-              </div>
-              <div className="flex gap-2">
-                <button
-                  onClick={loadDss}
-                  disabled={loading}
-                  className="flex items-center gap-1.5 px-3 py-1.5 bg-brown-100 hover:bg-brown-200 text-brown-800 text-xs font-semibold rounded-lg transition-colors"
-                >
-                  <IconRefresh />
-                  {loading ? 'Menghitung...' : 'Hitung Ulang'}
-                </button>
-                <button
-                  onClick={handleSaveRecommendations}
-                  disabled={saving || dssData.length === 0}
-                  className="flex items-center gap-1.5 px-3 py-1.5 bg-amber-600 hover:bg-amber-700 text-white text-xs font-semibold rounded-lg transition-colors disabled:opacity-50"
-                >
-                  <IconSave />
-                  {saving ? 'Menyimpan...' : 'Simpan Rekomendasi'}
-                </button>
-              </div>
+        <div className="space-y-6">
+          {/* Action Bar */}
+          <div className="bg-white rounded-xl shadow-sm border border-brown-200 p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+            <div className="text-xs text-brown-600">
+              Data ditarik otomatis dari <strong className="text-brown-900">TPS (14 hari terakhir)</strong>, <strong className="text-brown-900">Resep BOM & Bahan Baku</strong>, serta <strong className="text-brown-900">Stok Etalase</strong>.
             </div>
-            <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
-              {[
-                { code:'C1', label:'Kecepatan Jual', src:'TPS Transaksi', weight:35, color:'bg-blue-50 border-blue-200 text-blue-800', type:'Benefit' },
-                { code:'C2', label:'Margin Profit', src:'Resep + Harga', weight:25, color:'bg-emerald-50 border-emerald-200 text-emerald-800', type:'Benefit' },
-                { code:'C3', label:'Defisit Stok', src:'Katalog Stok', weight:25, color:'bg-amber-50 border-amber-200 text-amber-800', type:'Cost' },
-                { code:'C4', label:'Ketahanan Produk', src:'Default 3 hari', weight:15, color:'bg-rose-50 border-rose-200 text-rose-800', type:'Cost' },
-              ].map(c => (
-                <div key={c.code} className={`rounded-lg border p-3 ${c.color}`}>
-                  <div className="flex items-center justify-between mb-1">
-                    <span className="font-bold text-sm">{c.code}</span>
-                    <span className="text-xs font-semibold">{c.weight}%</span>
-                  </div>
-                  <p className="text-xs font-semibold leading-tight">{c.label}</p>
-                  <p className="text-[10px] mt-0.5 opacity-70">{c.type} · {c.src}</p>
-                </div>
-              ))}
+            <div className="flex gap-2">
+              <button
+                onClick={loadDss}
+                disabled={loading}
+                className="flex items-center gap-1.5 px-3.5 py-2 bg-brown-100 hover:bg-brown-200 text-brown-800 text-xs font-bold rounded-lg transition-colors"
+              >
+                <IconRefresh />
+                {loading ? 'Menghitung...' : 'Hitung Ulang'}
+              </button>
+              <button
+                onClick={handleSaveRecommendations}
+                disabled={saving || dssData.length === 0}
+                className="flex items-center gap-1.5 px-3.5 py-2 bg-amber-600 hover:bg-amber-700 text-white text-xs font-bold rounded-lg transition-colors disabled:opacity-50 shadow-sm"
+              >
+                <IconSave />
+                {saving ? 'Menyimpan...' : 'Simpan Rekomendasi'}
+              </button>
+            </div>
+          </div>
+
+          {/* 1. Kriteria & Bobot (Metode SAW) */}
+          <section className="bg-white rounded-xl shadow-sm border border-brown-200 p-6">
+            <div className="mb-4">
+              <h3 className="text-lg font-bold text-brown-900">1. Kriteria & Bobot (Metode SAW)</h3>
+              <p className="text-xs text-brown-500">
+                Empat kriteria bisnis untuk menentukan dessert mana yang paling prioritas diproduksi ulang (Total Bobot = 1.00).
+              </p>
+            </div>
+            <div className="overflow-x-auto">
+              <table className="min-w-full divide-y divide-brown-200 text-sm">
+                <thead className="bg-brown-50 text-brown-700 uppercase text-xs font-semibold">
+                  <tr>
+                    <th className="px-4 py-3 text-left">Kode</th>
+                    <th className="px-4 py-3 text-left">Nama Kriteria</th>
+                    <th className="px-4 py-3 text-left">Sumber Data</th>
+                    <th className="px-4 py-3 text-center">Tipe Atribut</th>
+                    <th className="px-4 py-3 text-right">Bobot (W_j)</th>
+                    <th className="px-4 py-3 text-right">Persentase</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-brown-100">
+                  {[
+                    { code: 'C1', name: 'Kecepatan Jual (qty/hari)', src: 'TPS Transaksi (14 hari)', icon: '🛒', type: 'benefit', weight: dssWeights.C1_sales_velocity ?? 0.35 },
+                    { code: 'C2', name: 'Margin Profit (%)', src: 'Harga - HPP Resep (BOM)', icon: '💰', type: 'benefit', weight: dssWeights.C2_profit_margin ?? 0.25 },
+                    { code: 'C3', name: 'Defisit Stok (Stok Saat Ini)', src: 'Katalog Etalase (desserts)', icon: '📦', type: 'cost', weight: dssWeights.C3_stock_deficit ?? 0.25 },
+                    { code: 'C4', name: 'Ketahanan Produk (Hari)', src: 'Shelf Life (Default 3 hari)', icon: '⏳', type: 'cost', weight: dssWeights.C4_shelf_life ?? 0.15 },
+                  ].map((c) => (
+                    <tr key={c.code} className="hover:bg-brown-50/60 transition-colors">
+                      <td className="px-4 py-3 font-bold text-brown-900">{c.code}</td>
+                      <td className="px-4 py-3 text-brown-800 font-medium">{c.name}</td>
+                      <td className="px-4 py-3">
+                        <span className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded text-xs font-medium bg-amber-100/80 text-amber-900 border border-amber-200">
+                          <span>{c.icon}</span>
+                          {c.src}
+                        </span>
+                      </td>
+                      <td className="px-4 py-3 text-center">
+                        <span
+                          className={`inline-block px-2.5 py-0.5 rounded-full text-xs font-semibold ${
+                            c.type === 'benefit'
+                              ? 'bg-emerald-100 text-emerald-800'
+                              : 'bg-rose-100 text-rose-800'
+                          }`}
+                        >
+                          {c.type === 'benefit' ? 'Benefit (Maksimasi)' : 'Cost (Minimasi)'}
+                        </span>
+                      </td>
+                      <td className="px-4 py-3 text-right font-mono text-brown-800 font-semibold">{Number(c.weight).toFixed(2)}</td>
+                      <td className="px-4 py-3 text-right text-brown-600">{Math.round(Number(c.weight) * 100)}%</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+
+            {/* Keterangan Logika Kriteria */}
+            <div className="mt-4 pt-4 border-t border-brown-100 grid grid-cols-1 md:grid-cols-2 gap-2.5 text-xs text-brown-700">
+              <div className="p-2.5 rounded-lg bg-emerald-50/70 border border-emerald-200">
+                <strong>C1 (Kecepatan Jual / Benefit):</strong> Semakin banyak rata-rata porsi terjual per hari (14 hari terakhir), semakin tinggi prioritas produksinya.
+              </div>
+              <div className="p-2.5 rounded-lg bg-emerald-50/70 border border-emerald-200">
+                <strong>C2 (Margin Profit / Benefit):</strong> Semakin besar persentase margin laba dari harga jual dikurangi HPP (BOM), semakin tinggi prioritasnya.
+              </div>
+              <div className="p-2.5 rounded-lg bg-rose-50/70 border border-rose-200">
+                <strong>C3 (Defisit Stok / Cost):</strong> Semakin kecil sisa stok di etalase, semakin tinggi prioritasnya untuk segera diproduksi ulang.
+              </div>
+              <div className="p-2.5 rounded-lg bg-rose-50/70 border border-rose-200">
+                <strong>C4 (Ketahanan Produk / Cost):</strong> Semakin singkat masa simpan (hari), semakin diprioritaskan untuk diproduksi dalam batch segar secukupnya.
+              </div>
             </div>
           </section>
 
-          {/* Tabel Prioritas */}
-          <section className="bg-white rounded-xl shadow-sm border border-brown-200 p-5">
-            <h3 className="text-base font-bold text-brown-900 mb-3">
-              Matriks Prioritas Produksi
-              {dssData.length > 0 && (
-                <span className="ml-2 text-xs font-normal text-brown-500">(berdasarkan transaksi TPS 14 hari terakhir)</span>
-              )}
-            </h3>
-            {loading ? (
-              <div className="py-12 text-center text-brown-400 text-sm">Menghitung matriks DSS...</div>
-            ) : dssData.length === 0 ? (
-              <div className="py-12 text-center text-brown-400 text-sm">
-                Belum ada data. Pastikan tabel desserts, transactions, dan dessert_recipes sudah terisi.
-              </div>
-            ) : (
-              <div className="overflow-x-auto">
-                <table className="min-w-full text-sm divide-y divide-brown-200">
-                  <thead className="bg-brown-50 text-brown-700 uppercase text-xs font-semibold">
-                    <tr>
-                      <th className="px-3 py-3 text-center w-12">Rank</th>
-                      <th className="px-3 py-3 text-left">Dessert</th>
-                      <th className="px-3 py-3 text-right">C1 Vel<br/><span className="normal-case font-normal text-brown-400">qty/hari</span></th>
-                      <th className="px-3 py-3 text-right">C2 Margin<br/><span className="normal-case font-normal text-brown-400">%</span></th>
-                      <th className="px-3 py-3 text-right">C3 Stok<br/><span className="normal-case font-normal text-brown-400">sisa</span></th>
-                      <th className="px-3 py-3 text-right">HPP/unit<br/><span className="normal-case font-normal text-brown-400">Rp</span></th>
-                      <th className="px-3 py-3 text-center">Skor V_i</th>
-                      <th className="px-3 py-3 text-center">Rekomendasi<br/><span className="normal-case font-normal text-brown-400">Porsi</span></th>
-                    </tr>
-                  </thead>
-                  <tbody className="divide-y divide-brown-100">
-                    {dssData.map((d) => {
-                      const isTop = d.rank === 1;
-                      const isLowStock = d.stock <= 5;
-                      return (
-                        <tr key={d.dessert_id}
-                          className={`transition-colors ${isTop ? 'bg-amber-50/80 border-l-4 border-amber-500' : 'hover:bg-brown-50/60'}`}
-                        >
-                          <td className="px-3 py-3 text-center">
-                            {isTop
-                              ? <span className="text-xl" title="Prioritas Tertinggi">🥇</span>
-                              : <span className="w-6 h-6 rounded-full bg-brown-100 text-brown-700 inline-flex items-center justify-center text-xs font-bold">#{d.rank}</span>
-                            }
-                          </td>
-                          <td className="px-3 py-3 font-semibold text-brown-900">
-                            {d.dessert_name}
-                            {isLowStock && (
-                              <span className="ml-2 text-[10px] bg-rose-100 text-rose-700 border border-rose-200 px-1.5 py-0.5 rounded-full font-semibold">
-                                ⚠ Stok Rendah
-                              </span>
-                            )}
-                          </td>
-                          <td className="px-3 py-3 text-right font-mono">{d.avg_qty_per_day}</td>
-                          <td className="px-3 py-3 text-right font-mono">{d.profit_margin_pct}%</td>
-                          <td className={`px-3 py-3 text-right font-mono ${isLowStock ? 'text-rose-700 font-bold' : ''}`}>{d.stock}</td>
-                          <td className="px-3 py-3 text-right font-mono text-xs">
-                            {d.hpp_per_unit > 0 ? `Rp ${d.hpp_per_unit.toLocaleString('id-ID')}` : <span className="text-brown-300">–</span>}
-                          </td>
-                          <td className="px-3 py-3 text-center font-extrabold font-mono text-brown-900">
-                            {d.priority_score.toFixed(4)}
-                          </td>
-                          <td className="px-3 py-3 text-center">
-                            <span className={`inline-block px-2.5 py-1 rounded-full text-xs font-bold shadow-sm ${
-                              isTop ? 'bg-amber-500 text-white' : 'bg-brown-100 text-brown-700'
-                            }`}>
-                              {d.recommended_batch} porsi
-                            </span>
-                          </td>
+          {loading ? (
+            <div className="bg-white rounded-xl border border-brown-200 py-12 text-center text-brown-400 text-sm">
+              Menghitung matriks SAW produksi...
+            </div>
+          ) : dssData.length === 0 ? (
+            <div className="bg-white rounded-xl border border-brown-200 py-12 text-center text-brown-400 text-sm">
+              Belum ada data. Pastikan tabel desserts, transactions, dan dessert_recipes sudah terisi.
+            </div>
+          ) : (
+            <>
+              {/* 2. Raw Evaluation Matrix */}
+              <section className="bg-white rounded-xl shadow-sm border border-brown-200 p-6">
+                <div className="flex flex-col md:flex-row md:items-center justify-between mb-4 gap-2">
+                  <div>
+                    <h3 className="text-lg font-bold text-brown-900">2. Raw Evaluation Matrix (Nilai Mentah X_ij)</h3>
+                    <p className="text-xs text-brown-500">
+                      Nilai aktual tiap dessert yang ditarik otomatis dari transaksi TPS, resep BOM, dan stok etalase.
+                    </p>
+                  </div>
+                  <span className="text-xs text-emerald-800 bg-emerald-100 px-2.5 py-1 rounded-md font-semibold self-start md:self-auto">
+                    Auto-Sync TPS &amp; BOM
+                  </span>
+                </div>
+                <div className="overflow-x-auto">
+                  <table className="min-w-full divide-y divide-brown-200 text-sm">
+                    <thead className="bg-brown-50 text-brown-700 uppercase text-xs font-semibold">
+                      <tr>
+                        <th className="px-4 py-3 text-left">Nama Dessert</th>
+                        <th className="px-4 py-3 text-center">
+                          <div>C1</div>
+                          <div className="text-[10px] font-normal text-brown-500 normal-case">Kecepatan Jual (benefit)</div>
+                        </th>
+                        <th className="px-4 py-3 text-center">
+                          <div>C2</div>
+                          <div className="text-[10px] font-normal text-brown-500 normal-case">Margin Profit % (benefit)</div>
+                        </th>
+                        <th className="px-4 py-3 text-center">
+                          <div>C3</div>
+                          <div className="text-[10px] font-normal text-brown-500 normal-case">Sisa Stok (cost)</div>
+                        </th>
+                        <th className="px-4 py-3 text-center">
+                          <div>C4</div>
+                          <div className="text-[10px] font-normal text-brown-500 normal-case">Ketahanan/hari (cost)</div>
+                        </th>
+                        <th className="px-4 py-3 text-right">
+                          <div>HPP / Unit</div>
+                          <div className="text-[10px] font-normal text-brown-500 normal-case">Modal BOM</div>
+                        </th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-brown-100">
+                      {dssData.map((d) => {
+                        const isLowStock = d.stock <= 5;
+                        return (
+                          <tr key={d.dessert_id} className="hover:bg-brown-50/60 transition-colors">
+                            <td className="px-4 py-3 font-bold text-brown-900">
+                              {d.dessert_name}
+                              {isLowStock && (
+                                <span className="ml-2 text-[10px] bg-rose-100 text-rose-700 border border-rose-200 px-1.5 py-0.5 rounded-full font-semibold">
+                                  ⚠ Stok Kritis
+                                </span>
+                              )}
+                            </td>
+                            <td className="px-4 py-3 text-center font-mono text-brown-800">{d.avg_qty_per_day} /hr</td>
+                            <td className="px-4 py-3 text-center font-mono text-brown-800">{d.profit_margin_pct}%</td>
+                            <td className={`px-4 py-3 text-center font-mono ${isLowStock ? 'text-rose-700 font-bold' : 'text-brown-800'}`}>
+                              {d.stock} porsi
+                            </td>
+                            <td className="px-4 py-3 text-center font-mono text-brown-800">{d.shelf_life_days} hr</td>
+                            <td className="px-4 py-3 text-right font-mono text-xs text-brown-700">
+                              {d.hpp_per_unit > 0 ? `Rp ${d.hpp_per_unit.toLocaleString('id-ID')}` : <span className="text-brown-300">–</span>}
+                            </td>
+                          </tr>
+                        );
+                      })}
+                    </tbody>
+                  </table>
+                </div>
+              </section>
+
+              {/* 3. Normalized Matrix */}
+              <section className="bg-white rounded-xl shadow-sm border border-brown-200 p-6">
+                <div className="mb-4">
+                  <h3 className="text-lg font-bold text-brown-900">3. Normalized Matrix (Nilai Normalisasi R_ij)</h3>
+                  <p className="text-xs text-brown-500">
+                    Nilai mentah dinormalisasi menjadi rentang desimal 0–1 berdasarkan rumus:
+                    <span className="font-semibold text-brown-700 ml-1">Benefit = X_ij / Max(X_j)</span>,
+                    <span className="font-semibold text-brown-700 ml-1">Cost = Min(X_j) / X_ij</span>.
+                  </p>
+                </div>
+                <div className="overflow-x-auto">
+                  <table className="min-w-full divide-y divide-brown-200 text-sm">
+                    <thead className="bg-brown-50 text-brown-700 uppercase text-xs font-semibold">
+                      <tr>
+                        <th className="px-4 py-3 text-left">Nama Dessert</th>
+                        <th className="px-4 py-3 text-center">
+                          <div>C1 (R_ij)</div>
+                          <div className="text-[10px] font-normal text-brown-500 normal-case">benefit</div>
+                        </th>
+                        <th className="px-4 py-3 text-center">
+                          <div>C2 (R_ij)</div>
+                          <div className="text-[10px] font-normal text-brown-500 normal-case">benefit</div>
+                        </th>
+                        <th className="px-4 py-3 text-center">
+                          <div>C3 (R_ij)</div>
+                          <div className="text-[10px] font-normal text-brown-500 normal-case">cost</div>
+                        </th>
+                        <th className="px-4 py-3 text-center">
+                          <div>C4 (R_ij)</div>
+                          <div className="text-[10px] font-normal text-brown-500 normal-case">cost</div>
+                        </th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-brown-100">
+                      {dssData.map((d) => (
+                        <tr key={d.dessert_id} className="hover:bg-brown-50/60 transition-colors">
+                          <td className="px-4 py-3 font-bold text-brown-900">{d.dessert_name}</td>
+                          <td className="px-4 py-3 text-center font-mono font-semibold text-brown-800">{Number(d.norm?.C1 ?? 0).toFixed(4)}</td>
+                          <td className="px-4 py-3 text-center font-mono font-semibold text-brown-800">{Number(d.norm?.C2 ?? 0).toFixed(4)}</td>
+                          <td className="px-4 py-3 text-center font-mono font-semibold text-brown-800">{Number(d.norm?.C3 ?? 0).toFixed(4)}</td>
+                          <td className="px-4 py-3 text-center font-mono font-semibold text-brown-800">{Number(d.norm?.C4 ?? 0).toFixed(4)}</td>
                         </tr>
-                      );
-                    })}
-                  </tbody>
-                </table>
-              </div>
-            )}
-          </section>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              </section>
+
+              {/* 4. Final Ranking & Production Recommendation */}
+              <section className="bg-white rounded-xl shadow-sm border border-brown-200 p-6">
+                <div className="mb-4">
+                  <h3 className="text-lg font-bold text-brown-900">4. Final Ranking &amp; Rekomendasi Produksi (Skor Preferensi V_i)</h3>
+                  <p className="text-xs text-brown-500">
+                    Skor Akhir dihitung dengan rumus: <span className="font-mono font-semibold text-brown-700">V_i = ∑(W_j × R_ij)</span>. Peringkat #1 merupakan menu paling mendesak dan menguntungkan untuk segera diproduksi.
+                  </p>
+                </div>
+                <div className="overflow-x-auto">
+                  <table className="min-w-full divide-y divide-brown-200 text-sm">
+                    <thead className="bg-brown-50 text-brown-700 uppercase text-xs font-semibold">
+                      <tr>
+                        <th className="px-4 py-3 text-center w-16">Peringkat</th>
+                        <th className="px-4 py-3 text-left">Nama Dessert</th>
+                        <th className="px-4 py-3 text-center">Skor Akhir (V_i)</th>
+                        <th className="px-4 py-3 text-center">Rekomendasi Batch</th>
+                        <th className="px-4 py-3 text-center">Status Prioritas</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-brown-100">
+                      {dssData.map((d) => {
+                        const isTop = d.rank === 1;
+                        return (
+                          <tr
+                            key={d.dessert_id}
+                            className={`transition-colors ${
+                              isTop
+                                ? 'bg-amber-50/90 border-l-4 border-amber-500'
+                                : 'hover:bg-brown-50/60'
+                            }`}
+                          >
+                            <td className="px-4 py-3 text-center">
+                              {isTop ? (
+                                <span className="text-2xl" title="Prioritas Produksi #1">🥇</span>
+                              ) : (
+                                <span className="w-7 h-7 rounded-full bg-brown-100 text-brown-700 font-bold inline-flex items-center justify-center text-xs">
+                                  #{d.rank}
+                                </span>
+                              )}
+                            </td>
+                            <td className="px-4 py-3 font-bold text-brown-900">
+                              {d.dessert_name}
+                              {isTop && (
+                                <span className="ml-2 text-xs bg-amber-200/80 text-amber-900 px-2 py-0.5 rounded-full font-semibold">
+                                  Prioritas Utama
+                                </span>
+                              )}
+                            </td>
+                            <td className="px-4 py-3 text-center font-mono text-base font-extrabold text-brown-900">
+                              {d.priority_score.toFixed(4)}
+                            </td>
+                            <td className="px-4 py-3 text-center">
+                              <span
+                                className={`inline-block px-3 py-1 rounded-full text-xs font-bold shadow-sm ${
+                                  isTop ? 'bg-amber-500 text-white' : 'bg-brown-100 text-brown-800'
+                                }`}
+                              >
+                                {d.recommended_batch} porsi
+                              </span>
+                            </td>
+                            <td className="px-4 py-3 text-center">
+                              {d.rank <= 3 ? (
+                                <span className="inline-block px-2.5 py-0.5 rounded-full text-xs font-semibold bg-emerald-100 text-emerald-800">
+                                  Segera Produksi
+                                </span>
+                              ) : (
+                                <span className="text-xs text-brown-500">Cadangan</span>
+                              )}
+                            </td>
+                          </tr>
+                        );
+                      })}
+                    </tbody>
+                  </table>
+                </div>
+              </section>
+            </>
+          )}
         </div>
       )}
 
